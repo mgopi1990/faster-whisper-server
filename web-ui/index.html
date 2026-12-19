@@ -1,0 +1,431 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Faster Whisper</title>
+  <style>
+    :root {
+      color-scheme: light;
+      font: 16px/1.5 system-ui, sans-serif;
+      background: #f3f5f8;
+      color: #17212b;
+    }
+
+    * { box-sizing: border-box; }
+
+    body { margin: 0; }
+
+    header {
+      padding: 1.25rem max(1rem, calc((100% - 1100px) / 2));
+      background: #17212b;
+      color: white;
+    }
+
+    header h1 { margin: 0; font-size: 1.35rem; }
+    main { max-width: 1200px; margin: 2rem auto; padding: 0 1rem; }
+    .layout { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+
+    section {
+      min-width: 0;
+      padding: 1.25rem;
+      border: 1px solid #dce2e8;
+      border-radius: 12px;
+      background: white;
+      box-shadow: 0 3px 14px #17212b0a;
+    }
+
+    h2 { margin: 0 0 1rem; font-size: 1.1rem; }
+    label { display: block; margin: 1rem 0 .35rem; font-weight: 600; }
+    input[type="file"] {
+      width: 100%;
+      padding: .6rem;
+      border: 1px solid #c7d0d9;
+      border-radius: 7px;
+      background: white;
+    }
+
+    .buttons { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: 1rem; }
+    button {
+      padding: .6rem .9rem;
+      border: 0;
+      border-radius: 7px;
+      background: #1769aa;
+      color: white;
+      font: inherit;
+      cursor: pointer;
+    }
+
+    button.secondary { background: #e7edf2; color: #17212b; }
+    button.danger { background: #b42318; }
+    button:disabled { opacity: .5; cursor: not-allowed; }
+    .hint, #timer { color: #586673; font-size: .9rem; }
+    [role="status"] { min-height: 1.5em; margin: 1rem 0 0; }
+    [role="status"].error { color: #b42318; }
+    .file-list { max-height: 600px; overflow: auto; }
+    .file-row {
+      width: 100%;
+      display: flex;
+      justify-content: space-between;
+      text-align: left;
+      gap: .75rem;
+      padding: .7rem 0;
+      border-top: 1px solid #e8edf1;
+      border-radius: 0;
+      background: white;
+      color: #17212b;
+    }
+
+    .file-row span { overflow-wrap: anywhere; }
+    .pair-names { display: grid; gap: .2rem; min-width: 0; }
+    .pair-audio { color: #1769aa; }
+    .pair-transcript { color: #586673; font-size: .9rem; }
+    .file-row.selected { background: #eaf3fb; }
+    .file-meta { color: #586673; font-size: .85rem; text-align: right; }
+    .empty { color: #586673; }
+    .pagination { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: 1rem; }
+    .pagination button { padding: .35rem .65rem; }
+    .pagination button[aria-current="page"] { background: #17212b; }
+    .file-panel, .text-panel { min-height: 340px; }
+    #audio-preview { width: 100%; margin: 0 0 1rem; }
+    #transcript-preview {
+      max-height: 500px;
+      overflow: auto;
+      padding: .8rem;
+      border-radius: 7px;
+      background: #f3f5f8;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      font: inherit;
+    }
+
+    @media (max-width: 760px) {
+      main { margin-top: 1rem; }
+      .layout { grid-template-columns: 1fr; }
+      .file-list { max-height: 360px; }
+      .file-panel, .text-panel { min-height: auto; }
+    }
+  </style>
+</head>
+<body>
+  <header><h1>Faster Whisper</h1></header>
+  <main>
+    <div class="layout">
+      <section aria-labelledby="record-heading">
+        <h2 id="record-heading">Record audio</h2>
+        <div class="buttons">
+          <button id="record" type="button">Start recording</button>
+          <button id="stop" class="danger" type="button" disabled>Stop recording</button>
+          <button id="transcribe-recording" type="button" disabled>Transcribe recording</button>
+        </div>
+        <p id="timer" aria-live="polite">Maximum recording time: 5 minutes.</p>
+        <p id="record-status" role="status" aria-live="polite"></p>
+      </section>
+
+      <section aria-labelledby="upload-heading">
+        <h2 id="upload-heading">Upload audio</h2>
+        <label for="file">Choose an audio file</label>
+        <input id="file" type="file" accept="audio/*,.wav,.mp3,.webm,.ogg,.m4a,.flac">
+        <p class="hint">Supported formats: WAV, MP3, WebM, Ogg, M4A, and FLAC. Maximum upload: 100 MB.</p>
+        <div class="buttons">
+          <button id="transcribe-upload" type="button" disabled>Upload and transcribe</button>
+        </div>
+        <p id="upload-status" role="status" aria-live="polite"></p>
+      </section>
+
+      <section class="file-panel" aria-labelledby="files-heading">
+        <h2 id="files-heading">Output files</h2>
+        <div id="files" class="file-list" aria-live="polite">
+          <p class="empty">Loading files…</p>
+        </div>
+        <nav id="pagination" class="pagination" aria-label="File pages"></nav>
+        <div class="buttons">
+          <button id="refresh" class="secondary" type="button">Refresh files</button>
+        </div>
+      </section>
+
+      <section class="text-panel" aria-labelledby="text-heading">
+        <h2 id="text-heading">Audio and transcript</h2>
+        <audio id="audio-preview" controls hidden></audio>
+        <div class="buttons">
+          <button id="copy-transcript" class="secondary" type="button" disabled>Copy transcript</button>
+          <span id="copy-status" class="hint" role="status" aria-live="polite"></span>
+        </div>
+        <p id="text-placeholder" class="empty">Select a pair to play its audio and display its transcript here.</p>
+        <pre id="transcript-preview" hidden></pre>
+      </section>
+    </div>
+  </main>
+  <script>
+    const MAX_RECORDING_SECONDS = 5 * 60;
+    const fileInput = document.querySelector("#file");
+    const recordButton = document.querySelector("#record");
+    const stopButton = document.querySelector("#stop");
+    const transcribeRecordingButton = document.querySelector("#transcribe-recording");
+    const transcribeUploadButton = document.querySelector("#transcribe-upload");
+    const recordStatus = document.querySelector("#record-status");
+    const uploadStatus = document.querySelector("#upload-status");
+    const audioPreview = document.querySelector("#audio-preview");
+    const transcriptPreview = document.querySelector("#transcript-preview");
+    const textPlaceholder = document.querySelector("#text-placeholder");
+    const copyButton = document.querySelector("#copy-transcript");
+    const copyStatus = document.querySelector("#copy-status");
+    const timer = document.querySelector("#timer");
+    let recorder;
+    let recordingFile;
+    let uploadFile;
+    let stopTimer;
+    let clockTimer;
+    let startedAt;
+    let outputPairs = [];
+    let currentPage = 1;
+    let selectedPairId;
+    const FILES_PER_PAGE = 10;
+
+    function setStatus(element, message, isError = false) {
+      element.textContent = message;
+      element.classList.toggle("error", isError);
+    }
+
+    function formatDuration(seconds) {
+      const minutes = Math.floor(seconds / 60).toString().padStart(2, "0");
+      const remainder = (seconds % 60).toString().padStart(2, "0");
+      return `${minutes}:${remainder}`;
+    }
+
+    function extensionForMimeType(mimeType) {
+      if (mimeType.includes("ogg")) return "ogg";
+      if (mimeType.includes("mp4")) return "m4a";
+      return "webm";
+    }
+
+    async function selectPair(pair) {
+      selectedPairId = pair.id;
+      audioPreview.pause();
+      audioPreview.removeAttribute("src");
+      audioPreview.hidden = !pair.audio;
+      if (pair.audio) audioPreview.src = pair.audio.url;
+      copyButton.disabled = true;
+      copyStatus.textContent = "";
+      transcriptPreview.hidden = true;
+      document.querySelectorAll(".file-row").forEach(button => {
+        button.classList.toggle("selected", button.dataset.pairId === pair.id);
+      });
+
+      if (!pair.transcript) {
+        textPlaceholder.textContent = "No transcript is available for this audio file.";
+        textPlaceholder.hidden = false;
+        return;
+      }
+
+      textPlaceholder.hidden = true;
+      transcriptPreview.hidden = true;
+      transcriptPreview.textContent = "Loading transcript…";
+      transcriptPreview.hidden = false;
+      try {
+        const response = await fetch(pair.transcript.url);
+        if (!response.ok) throw new Error(`Request failed (${response.status})`);
+        const text = await response.text();
+        if (selectedPairId !== pair.id) return;
+        transcriptPreview.textContent = text;
+        copyButton.disabled = !text;
+      } catch (error) {
+        if (selectedPairId !== pair.id) return;
+        transcriptPreview.textContent = `Could not load transcript: ${error.message}`;
+      }
+    }
+
+    copyButton.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(transcriptPreview.textContent);
+        copyStatus.textContent = "Copied.";
+      } catch (error) {
+        copyStatus.textContent = `Copy failed: ${error.message}`;
+      }
+    });
+
+    function renderPagination() {
+      const container = document.querySelector("#pagination");
+      container.replaceChildren();
+      const pageCount = Math.ceil(outputPairs.length / FILES_PER_PAGE);
+      if (pageCount <= 1) return;
+
+      for (let page = 1; page <= pageCount; page += 1) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "secondary";
+        button.textContent = page;
+        if (page === currentPage) button.setAttribute("aria-current", "page");
+        button.addEventListener("click", () => {
+          currentPage = page;
+          renderFiles();
+        });
+        container.append(button);
+      }
+    }
+
+    function renderFiles() {
+      const container = document.querySelector("#files");
+      container.replaceChildren();
+      if (!outputPairs.length) {
+        const empty = document.createElement("p");
+        empty.className = "empty";
+        empty.textContent = "No audio/transcript pairs yet.";
+        textPlaceholder.textContent = "Select a pair to display its transcript.";
+        textPlaceholder.hidden = false;
+        transcriptPreview.hidden = true;
+        container.append(empty);
+        renderPagination();
+        return;
+      }
+
+      const pagePairs = outputPairs.slice(
+        (currentPage - 1) * FILES_PER_PAGE,
+        currentPage * FILES_PER_PAGE,
+      );
+      for (const pair of pagePairs) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = `file-row${pair.id === selectedPairId ? " selected" : ""}`;
+        button.dataset.pairId = pair.id;
+        const names = document.createElement("span");
+        names.className = "pair-names";
+        const audioName = document.createElement("span");
+        audioName.className = "pair-audio";
+        audioName.textContent = pair.audio?.name || "Audio unavailable";
+        const transcriptName = document.createElement("span");
+        transcriptName.className = "pair-transcript";
+        transcriptName.textContent = pair.transcript?.name || "Transcript unavailable";
+        names.append(audioName, transcriptName);
+        const metadata = document.createElement("span");
+        metadata.className = "file-meta";
+        metadata.textContent = new Date(pair.modified).toLocaleString();
+        button.append(names, metadata);
+        button.addEventListener("click", () => selectPair(pair));
+        container.append(button);
+      }
+      renderPagination();
+    }
+
+    recordButton.addEventListener("click", async () => {
+      if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
+        setStatus(recordStatus, "Audio recording is not supported by this browser.", true);
+        return;
+      }
+
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const options = {};
+        if (MediaRecorder.isTypeSupported("audio/webm;codecs=opus")) {
+          options.mimeType = "audio/webm;codecs=opus";
+        } else if (MediaRecorder.isTypeSupported("audio/ogg;codecs=opus")) {
+          options.mimeType = "audio/ogg;codecs=opus";
+        }
+
+        recorder = new MediaRecorder(stream, options);
+        const chunks = [];
+        recorder.addEventListener("dataavailable", event => {
+          if (event.data.size) chunks.push(event.data);
+        });
+        recorder.addEventListener("stop", () => {
+          const mimeType = recorder.mimeType || "audio/webm";
+          const extension = extensionForMimeType(mimeType);
+          recordingFile = new File(chunks, `recording.${extension}`, { type: mimeType });
+          transcribeRecordingButton.disabled = false;
+          stream.getTracks().forEach(track => track.stop());
+          clearInterval(clockTimer);
+          clearTimeout(stopTimer);
+          recordButton.disabled = false;
+          stopButton.disabled = true;
+          timer.textContent = `Recording ready (${formatDuration(Math.floor((Date.now() - startedAt) / 1000))}).`;
+          setStatus(recordStatus, "Recording ready to transcribe.");
+        });
+
+        recorder.start(1000);
+        startedAt = Date.now();
+        recordButton.disabled = true;
+        stopButton.disabled = false;
+        transcribeRecordingButton.disabled = true;
+        fileInput.value = "";
+        setStatus(recordStatus, "Recording…");
+        timer.textContent = "Recording: 00:00";
+        clockTimer = setInterval(() => {
+          const seconds = Math.floor((Date.now() - startedAt) / 1000);
+          timer.textContent = `Recording: ${formatDuration(seconds)}`;
+          if (seconds >= MAX_RECORDING_SECONDS) recorder.stop();
+        }, 500);
+        stopTimer = setTimeout(() => {
+          if (recorder.state === "recording") recorder.stop();
+        }, MAX_RECORDING_SECONDS * 1000);
+      } catch (error) {
+        setStatus(recordStatus, `Could not access the microphone: ${error.message}`, true);
+      }
+    });
+
+    stopButton.addEventListener("click", () => {
+      if (recorder?.state === "recording") recorder.stop();
+    });
+
+    fileInput.addEventListener("change", () => {
+      uploadFile = fileInput.files[0];
+      transcribeUploadButton.disabled = !uploadFile;
+      if (uploadFile) {
+        setStatus(uploadStatus, `Selected ${uploadFile.name}`);
+      }
+    });
+
+    async function refreshFiles() {
+      try {
+        const response = await fetch("/api/files");
+        if (!response.ok) throw new Error(`Request failed (${response.status})`);
+        const data = await response.json();
+        const previousSelection = selectedPairId;
+        outputPairs = data.pairs;
+        currentPage = Math.min(currentPage, Math.max(1, Math.ceil(outputPairs.length / FILES_PER_PAGE)));
+        const selectedPair = outputPairs.find(pair => pair.id === previousSelection) || outputPairs[0];
+        selectedPairId = selectedPair?.id;
+        renderFiles();
+        if (selectedPair) await selectPair(selectedPair);
+      } catch (error) {
+        document.querySelector("#files").textContent = `Could not load files: ${error.message}`;
+      }
+    }
+
+    document.querySelector("#refresh").addEventListener("click", refreshFiles);
+
+    async function transcribeFile(file, button, statusElement) {
+      const form = new FormData();
+      form.append("file", file, file.name);
+      button.disabled = true;
+      setStatus(statusElement, "Uploading and transcribing…");
+      try {
+        const response = await fetch("/api/transcribe", { method: "POST", body: form });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.detail || `Request failed (${response.status})`);
+        setStatus(statusElement, `Saved ${result.audio} and ${result.transcript}`);
+        await refreshFiles();
+        const transcribedPair = outputPairs.find(pair => pair.audio?.name === result.audio);
+        if (transcribedPair) {
+          currentPage = Math.floor(outputPairs.indexOf(transcribedPair) / FILES_PER_PAGE) + 1;
+          renderFiles();
+          await selectPair(transcribedPair);
+        }
+      } catch (error) {
+        setStatus(statusElement, error.message, true);
+      } finally {
+        button.disabled = button === transcribeRecordingButton ? !recordingFile : !uploadFile;
+      }
+    }
+
+    transcribeRecordingButton.addEventListener("click", () => {
+      if (recordingFile) transcribeFile(recordingFile, transcribeRecordingButton, recordStatus);
+    });
+
+    transcribeUploadButton.addEventListener("click", () => {
+      if (uploadFile) transcribeFile(uploadFile, transcribeUploadButton, uploadStatus);
+    });
+
+    refreshFiles();
+  </script>
+</body>
+</html>

@@ -132,9 +132,45 @@ The requested duration cannot exceed the five-minute recording limit. The
 The transcript is saved beside the recording with the recognized-text suffix
 in its filename; the audio filename is unchanged.
 
+### Web UI
+
+The optional single-page web UI records from the browser microphone, accepts
+audio uploads, sends them to the transcription server, and lists audio and
+transcript files from `output/`.
+
+Start the Faster Whisper server as described above, then start the web app in a
+second terminal:
+
+```bash
+source .venv/bin/activate
+uvicorn app:app --app-dir web-ui --host 127.0.0.1 --port 8080
+```
+
+Open <http://127.0.0.1:8080> in a browser. Microphone recording requires
+permission and a secure browser context; `localhost` is treated as secure by
+modern browsers. Browser recordings may be saved as WebM or Ogg depending on
+browser support. The transcription server must be able to decode the chosen
+format. Output files are grouped into audio/transcript pairs and sorted newest
+first. The lower-right panel provides audio playback, the corresponding
+transcript, and a button to copy the transcript to the clipboard. The paired
+file list shows ten pairs per page; pairs without a matching file are shown
+with that side marked unavailable.
+
+The web app uses these environment variables:
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `TRANSCRIPTION_URL` | `http://127.0.0.1:8000/v1/audio/transcriptions` | Faster Whisper transcription endpoint |
+| `OUTPUT_DIR` | Project `output/` directory | Folder for uploaded audio and transcripts |
+| `WHISPER_MODEL` | `base` | Model name sent to the transcription server |
+
+Uploads are limited to 100 MB. The web app has no authentication; keep it bound
+to `127.0.0.1` unless you add appropriate access controls before exposing it
+outside your machine.
+
 ## Output
 
-- `output/`: WAV recordings and UTF-8 transcription files.
+- `output/`: audio recordings and UTF-8 transcription files.
 
 The directory is created automatically when the script starts.
 
@@ -158,5 +194,8 @@ The directory is created automatically when the script starts.
 ├── config.yaml
 ├── faster-whisper-text.py
 ├── requirements.txt
+├── web-ui/
+│   ├── app.py
+│   └── index.html
 └── output/
 ```
