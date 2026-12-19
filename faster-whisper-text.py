@@ -190,6 +190,8 @@ def main():
         print(f"Recording until stopped. Output: {audio_file}")
         record_push_to_talk(audio_file, samplerate=args.samplerate, duration=args.duration)
         transcribe_audio(audio_file, url=args.url, model_name=args.model)
+    except KeyboardInterrupt:
+        return
     except Exception as exc:
         print(f"Error: {exc}")
         raise
