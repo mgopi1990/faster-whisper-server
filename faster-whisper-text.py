@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 
 import argparse
+import os
 import re
+import select
 import sys
 import wave
 from datetime import datetime
@@ -29,6 +31,11 @@ OUTPUT_DIR = Path("output")
 OUTPUT_DIR.mkdir(exist_ok=True)
 
 
+def _ctrl_d_pressed(fd: int) -> bool:
+    readable, _, _ = select.select([fd], [], [], 0)
+    return bool(readable and not os.read(fd, 1))
+
+
 def _print_recording_progress(elapsed: float, last_tick: int):
     current_tick = int(elapsed // RECORDING_PROGRESS_INTERVAL_SECONDS)
     ticks_per_minute = 60 // RECORDING_PROGRESS_INTERVAL_SECONDS
@@ -49,6 +56,7 @@ def _record_wav(output_path: Path, samplerate: int = 16000, channels: int = 1, d
     started = datetime.now()
     last_tick = 0
     total_seconds = 0.0
+    keyboard_fd = sys.stdin.fileno() if duration is None and sys.stdin.isatty() else None
     print(f"input file: {output_path}")
     try:
         if duration is not None:
@@ -65,7 +73,10 @@ def _record_wav(output_path: Path, samplerate: int = 16000, channels: int = 1, d
                     print(f"\nMaximum recording time reached ({MAX_RECORDING_TIME_SECONDS // 60} minutes). Stopping automatically.")
                     break
         else:
-            print(f"recording continuously: {output_path}. Press Ctrl+C to stop, or it will stop after {MAX_RECORDING_TIME_SECONDS // 60} minutes.")
+            if keyboard_fd is not None:
+                print(f"recording continuously: {output_path}. Press Ctrl+D to stop, or it will stop after {MAX_RECORDING_TIME_SECONDS // 60} minutes.")
+            else:
+                print(f"recording continuously: {output_path}. It will stop after {MAX_RECORDING_TIME_SECONDS // 60} minutes.")
             print("01 ", end="", flush=True)
             while True:
                 block, overflow = stream.read(4096)
@@ -76,15 +87,16 @@ def _record_wav(output_path: Path, samplerate: int = 16000, channels: int = 1, d
                 if elapsed >= MAX_RECORDING_TIME_SECONDS:
                     print(f"\nMaximum recording time reached ({MAX_RECORDING_TIME_SECONDS // 60} minutes). Stopping automatically.")
                     break
-    except KeyboardInterrupt:
-        print("\nStopping recording.")
+                if keyboard_fd is not None and _ctrl_d_pressed(keyboard_fd):
+                    print("\nStopping recording.")
+                    break
     finally:
         stream.stop()
         stream.close()
         print()
 
     if not frames:
-        raise RuntimeError("No audio captured before Ctrl+C.")
+        raise RuntimeError("No audio captured before stopping.")
 
     audio = b"".join(frame.tobytes() for frame in frames)
     with wave.open(str(output_path), "wb") as wav_file:
@@ -158,7 +170,7 @@ def main():
     parser.add_argument("--url", default=DEFAULT_URL, help="Transcription API URL")
     parser.add_argument("--model", default="base", help="Model name as configured on the server")
     parser.add_argument("--samplerate", type=int, default=16000, help="Recording sample rate")
-    parser.add_argument("--duration", type=float, default=None, help="Optional recording duration in seconds; otherwise record until Ctrl+C")
+    parser.add_argument("--duration", type=float, default=None, help="Optional recording duration in seconds; otherwise record until stopped")
     args = parser.parse_args()
 
     try:
@@ -175,11 +187,9 @@ def main():
             audio_file = Path(args.output)
             audio_file.parent.mkdir(parents=True, exist_ok=True)
 
-        print(f"Recording until Ctrl+C. Output: {audio_file}")
+        print(f"Recording until stopped. Output: {audio_file}")
         record_push_to_talk(audio_file, samplerate=args.samplerate, duration=args.duration)
         transcribe_audio(audio_file, url=args.url, model_name=args.model)
-    except KeyboardInterrupt:
-        print("\nInterrupted. Upload cancelled.")
     except Exception as exc:
         print(f"Error: {exc}")
         raise

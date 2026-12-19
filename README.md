@@ -7,8 +7,8 @@ instance and saves the transcription as a text file.
 ## Features
 
 - Records from the system's default microphone.
-- Stops recording with `Ctrl+C`, after a specified duration, or automatically
-  after five minutes.
+- Stops recording with `Ctrl+D` in an interactive POSIX terminal, after a
+  specified duration, or automatically after five minutes.
 - Shows recording progress with one `#` every five seconds and a numbered line
   for each minute.
 - Saves recordings and transcripts together under `output/` by default.
@@ -81,8 +81,9 @@ source .venv/bin/activate
 python faster-whisper-text.py
 ```
 
-The script records until you press `Ctrl+C`, then uploads the audio for
-transcription. It also stops automatically after five minutes. By default,
+In an interactive POSIX terminal, the script records until you press `Ctrl+D`,
+then uploads the audio for transcription. Recording also stops automatically
+after five minutes. By default,
 recordings and transcripts are saved under `output/`. After transcription, the
 first 32 characters of the recognized text are added to the transcript filename
 only, with spaces replaced by underscores. For example, the audio remains
@@ -112,7 +113,7 @@ characters from the transcription; the input audio filename is unchanged.
                     http://127.0.0.1:8000/v1/audio/transcriptions)
 --model NAME        Model name configured on the server (default: base)
 --samplerate HZ     Recording sample rate (default: 16000)
---duration SECONDS  Recording duration; default: record until Ctrl+C
+--duration SECONDS  Recording duration; default: record until stopped
 ```
 
 Examples:
