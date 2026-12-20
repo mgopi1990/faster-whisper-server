@@ -2,6 +2,7 @@
 
 import os
 import re
+import unicodedata
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -34,8 +35,12 @@ OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
 
 def _safe_filename_part(value: str, max_length: int) -> str:
-    value = value.strip().replace(" ", "_")
-    value = re.sub(r"[^\w-]", "_", value, flags=re.UNICODE)
+    value = "".join(
+        char
+        if char.isalnum() or unicodedata.category(char).startswith("M") or char in "_-"
+        else "_"
+        for char in value.strip()
+    )
     value = re.sub(r"_+", "_", value).strip("_-")
     return value[:max_length].rstrip("_-")
 

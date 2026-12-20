@@ -6,6 +6,7 @@ import os
 import re
 import select
 import sys
+import unicodedata
 import wave
 from datetime import datetime
 from pathlib import Path
@@ -152,7 +153,12 @@ def _format_file_size(size_bytes: int) -> str:
 
 def _transcription_suffix(text: str):
     snippet = text[:TRANSCRIPT_FILENAME_ADDITIONAL_LENGTH]
-    suffix = "".join(char if char.isalnum() or char in "_-" else "_" for char in snippet)
+    suffix = "".join(
+        char
+        if char.isalnum() or unicodedata.category(char).startswith("M") or char in "_-"
+        else "_"
+        for char in snippet
+    )
     return re.sub(r"_+", "_", suffix).strip("_-")
 
 
