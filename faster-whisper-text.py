@@ -166,7 +166,12 @@ def record_push_to_talk(output_path: Path, samplerate: int = 16000, channels: in
     return output_path
 
 
-def transcribe_audio(file_path: Path, url: str = DEFAULT_URL, model_name: str = "base"):
+def transcribe_audio(
+    file_path: Path,
+    url: str = DEFAULT_URL,
+    model_name: str = "base",
+    language: str | None = None,
+):
     if not file_path.exists():
         raise FileNotFoundError(f"Audio file not found: {file_path}")
     try:
@@ -179,6 +184,8 @@ def transcribe_audio(file_path: Path, url: str = DEFAULT_URL, model_name: str = 
     with open(file_path, "rb") as f:
         files = {"file": (file_path.name, f, content_type)}
         data = {"model_name": model_name, "response_format": "json"}
+        if language is not None:
+            data["language"] = language
         response = requests.post(url, files=files, data=data, timeout=300)
 
     payload = response.json() if response.headers.get("Content-Type", "").startswith("application/json") else {"text": response.text}
@@ -207,6 +214,7 @@ def main():
     parser.add_argument("--output", default=None, help="WAV recording path (recording mode only)")
     parser.add_argument("--url", default=DEFAULT_URL, help="Transcription API URL")
     parser.add_argument("--model", default="base", help="Model name as configured on the server")
+    parser.add_argument("--language", default=None, help="Language code (for example, ta for Tamil); auto-detect if omitted")
     parser.add_argument("--samplerate", type=int, default=16000, help="Recording sample rate")
     parser.add_argument("--duration", type=float, default=None, help="Optional recording duration in seconds; otherwise record until stopped")
     args = parser.parse_args()
@@ -221,7 +229,7 @@ def main():
                 f"Start it in another terminal with:\n  {SERVER_START_COMMAND}"
             )
         if args.input is not None:
-            transcribe_audio(Path(args.input), url=args.url, model_name=args.model)
+            transcribe_audio(Path(args.input), url=args.url, model_name=args.model, language=args.language)
             return
 
         timestamp = datetime.now().strftime(DEFAULT_FILE_FORMAT)
@@ -233,7 +241,7 @@ def main():
 
         print(f"Recording until stopped. Output: {audio_file}")
         record_push_to_talk(audio_file, samplerate=args.samplerate, duration=args.duration)
-        transcribe_audio(audio_file, url=args.url, model_name=args.model)
+        transcribe_audio(audio_file, url=args.url, model_name=args.model, language=args.language)
     except KeyboardInterrupt:
         return
     except Exception as exc:

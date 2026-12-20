@@ -112,6 +112,7 @@ characters from the transcription; the input audio filename is unchanged.
 --url URL           Transcription API URL (default:
                     http://127.0.0.1:8000/v1/audio/transcriptions)
 --model NAME        Model name configured on the server (default: base)
+--language CODE     Language code (for example, ta for Tamil); auto-detect if omitted
 --samplerate HZ     Recording sample rate (default: 16000)
 --duration SECONDS  Recording duration; default: record until stopped
 ```
@@ -121,6 +122,9 @@ Examples:
 ```bash
 # Record for 30 seconds
 python faster-whisper-text.py --duration 30
+
+# Transcribe Tamil audio with language detection forced
+python faster-whisper-text.py --input output/tamil.wav --language ta
 
 # Use a custom output file and server URL
 python faster-whisper-text.py \
