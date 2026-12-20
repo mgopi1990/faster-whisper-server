@@ -31,6 +31,13 @@ OUTPUT_DIR = Path("output")
 OUTPUT_DIR.mkdir(exist_ok=True)
 
 
+class ArgumentDefaultsRawDescriptionHelpFormatter(
+    argparse.ArgumentDefaultsHelpFormatter,
+    argparse.RawDescriptionHelpFormatter,
+):
+    pass
+
+
 def _ctrl_d_pressed(fd: int) -> bool:
     readable, _, _ = select.select([fd], [], [], 0)
     return bool(readable and not os.read(fd, 1))
@@ -163,7 +170,12 @@ def transcribe_audio(file_path: Path, url: str = DEFAULT_URL, model_name: str = 
 def main():
     parser = argparse.ArgumentParser(
         description="Record microphone input or transcribe an audio file with Faster Whisper.",
-        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
+        formatter_class=ArgumentDefaultsRawDescriptionHelpFormatter,
+        epilog=(
+            "Prerequisite:\n"
+            "Start the server before recording,\n"
+            "  faster-whisper-server --config config.yaml --host 127.0.0.1 --port 8000"
+        ),
     )
     parser.add_argument("--input", default=None, help="Existing .wav or .mp3 file to transcribe instead of recording")
     parser.add_argument("--output", default=None, help="WAV recording path (recording mode only)")
