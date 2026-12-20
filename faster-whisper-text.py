@@ -20,6 +20,7 @@ import sounddevice as sd
 #
 
 DEFAULT_URL = "http://127.0.0.1:8000/v1/audio/transcriptions"
+SERVER_START_COMMAND = "faster-whisper-server --config config.yaml --host 127.0.0.1 --port 8000"
 DEFAULT_FILE_FORMAT = "%Y%m%d-%H%M%S"
 MAX_RECORDING_TIME_SECONDS = 5 * 60
 RECORDING_PROGRESS_INTERVAL_SECONDS = 5
@@ -54,6 +55,14 @@ def _print_recording_progress(elapsed: float, last_tick: int):
             if last_tick * RECORDING_PROGRESS_INTERVAL_SECONDS < MAX_RECORDING_TIME_SECONDS:
                 print(f"{last_tick // ticks_per_minute + 1:02d} ", end="", flush=True)
     return last_tick
+
+
+def _server_is_running(url: str) -> bool:
+    try:
+        with requests.get(url, timeout=(2, 2), stream=True):
+            return True
+    except (requests.ConnectionError, requests.Timeout):
+        return False
 
 
 def _record_wav(output_path: Path, samplerate: int = 16000, channels: int = 1, duration: float | None = None):
@@ -174,7 +183,7 @@ def main():
         epilog=(
             "Prerequisite:\n"
             "Start the server before recording,\n"
-            "  faster-whisper-server --config config.yaml --host 127.0.0.1 --port 8000"
+            f"  {SERVER_START_COMMAND}"
         ),
     )
     parser.add_argument("--input", default=None, help="Existing .wav or .mp3 file to transcribe instead of recording")
@@ -189,6 +198,12 @@ def main():
         if args.input is not None:
             if args.output is not None or args.duration is not None:
                 parser.error("--output and --duration can only be used when recording")
+        if not _server_is_running(args.url):
+            parser.error(
+                f"Faster Whisper server is not running at {args.url}.\n"
+                f"Start it in another terminal with:\n  {SERVER_START_COMMAND}"
+            )
+        if args.input is not None:
             transcribe_audio(Path(args.input), url=args.url, model_name=args.model)
             return
 
