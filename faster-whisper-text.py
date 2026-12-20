@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 
 import argparse
+import math
 import os
 import re
 import select
@@ -133,6 +134,22 @@ def _audio_file_stats(path: Path):
     return size, duration
 
 
+def _format_file_size(size_bytes: int) -> str:
+    if size_bytes < 1024:
+        unit = "byte" if size_bytes == 1 else "bytes"
+        return f"{size_bytes} {unit}"
+
+    size = float(size_bytes)
+    for unit in ("K", "M"):
+        size /= 1024
+        if size < 1024:
+            formatted_size = f"{size:.1f}".rstrip("0").rstrip(".") if size < 10 else str(math.ceil(size))
+            return f"{formatted_size}{unit}"
+    size /= 1024
+    formatted_size = f"{size:.1f}".rstrip("0").rstrip(".") if size < 10 else str(math.ceil(size))
+    return f"{formatted_size}G"
+
+
 def _transcription_suffix(text: str):
     snippet = text[:TRANSCRIPT_FILENAME_ADDITIONAL_LENGTH]
     suffix = "".join(char if char.isalnum() or char in "_-" else "_" for char in snippet)
@@ -145,7 +162,7 @@ def record_push_to_talk(output_path: Path, samplerate: int = 16000, channels: in
 
     recorded_seconds = _record_wav(output_path, samplerate=samplerate, channels=channels, duration=duration)
     size_bytes, audio_seconds = _audio_file_stats(output_path)
-    print(f"stopped after: {recorded_seconds:.2f}s | saved audio: {output_path.name} | size: {size_bytes} bytes | duration: {audio_seconds:.2f}s")
+    print(f"stopped after: {recorded_seconds:.2f}s | saved audio: {output_path.name} | size: {_format_file_size(size_bytes)} | duration: {audio_seconds:.2f}s")
     return output_path
 
 
